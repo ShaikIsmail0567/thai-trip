@@ -282,6 +282,12 @@ textarea{min-height:90px;font-family:ui-monospace,Menlo,monospace;font-size:12px
       <span class="hint" id="lastMerge"></span>
     </div>
     <div class="panel">
+      <h2>Clear test data</h2>
+      <span class="hint">Erases every expense on this phone. Your name and the exchange rates stay. Codes from before the erase are ignored afterwards, so old test entries can't come back through WhatsApp. Everyone should erase once after testing, before the trip starts.</span>
+      <button class="btn danger" type="button" id="eraseBtn">Erase all expenses on this phone</button>
+      <span class="hint" id="eraseInfo"></span>
+    </div>
+    <div class="panel">
       <h2>How this app stays offline</h2>
       <span class="hint">Once added to your Home Screen, this app opens with no internet, even after closing it or restarting the phone. Every expense is saved on this phone. Always open it from the Home Screen icon: iPhone keeps the icon's data separate from Safari tabs. Sync with others through WhatsApp codes when you have Wi-Fi.</span>
     </div>
@@ -317,6 +323,7 @@ let rates=(()=>{const st=ls.get("rates",{})||{};return (+st.updatedAt||0)>=DEF_R
 let pending=new Set(ls.get("pending",[]));
 let ratesPending=ls.get("ratesPending",false);
 let me=ls.get("me","");
+let ignoreBefore=+ls.get("ignoreBefore",0)||0;
 let editing=null, logFilter="All", curFirst=ls.get("curFirst","INR");
 
 const today=()=>{const d=new Date();const s=d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");return s};
@@ -545,6 +552,7 @@ $("#doImport").onclick=async()=>{
   for(const c of codes){let d;try{d=await readCode(c)}catch{d=null}
     if(!d||!Array.isArray(d.exp))continue;ok++;if(d.from)froms.add(d.from);
     for(const r of d.exp){if(!r||typeof r.id!=="string"||!Array.isArray(r.split))continue;
+      if((+r.createdAt||0)<ignoreBefore)continue;
       const l=exp[r.id];if(!l||(+r.updatedAt||0)>(+l.updatedAt||0)){exp[r.id]=sanitize(r);pending.add(r.id);n++}}
     if(d.rates&&(+d.rates.updatedAt||0)>(+rates.updatedAt||0)){rates=Object.assign({},DEF_RATES,pickRates(d.rates));ratesPending=true;paintRates()}}
   if(!ok)return toast("Those codes look cut off. Ask them to send again.");
@@ -557,6 +565,15 @@ function sanitize(r){return {id:String(r.id).slice(0,40),kind:r.kind==="topup"?"
   split:(r.split||[]).map(String).slice(0,20),date:String(r.date||"").slice(0,10),createdAt:+r.createdAt||0,updatedAt:+r.updatedAt||0,deleted:!!r.deleted,by:String(r.by||"")}}
 function pickRates(r){return {inrPerThb:+r.inrPerThb||DEF_RATES.inrPerThb,inrPerUsd:+r.inrPerUsd||DEF_RATES.inrPerUsd,thbPerPearl:+r.thbPerPearl||0,updatedAt:+r.updatedAt||0}}
 
+let eraseArmed=false;
+function paintErase(){$("#eraseInfo").textContent=ignoreBefore?"Last erased "+new Date(ignoreBefore).toLocaleString("en-GB",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})+".":""}
+$("#eraseBtn").onclick=()=>{
+  const b=$("#eraseBtn");
+  if(!eraseArmed){eraseArmed=true;b.textContent="Tap again to erase "+live().length+" expenses";setTimeout(()=>{eraseArmed=false;b.textContent="Erase all expenses on this phone"},4000);return}
+  eraseArmed=false;b.textContent="Erase all expenses on this phone";
+  exp={};pending=new Set();ignoreBefore=Date.now();ls.set("ignoreBefore",ignoreBefore);saveLocal();
+  if(editing)resetForm();render();paintErase();toast("All expenses erased on this phone");
+};
 /* ---------- toast ---------- */
 let tt;function toast(m){const t=$("#toast");t.textContent=m;t.classList.add("show");clearTimeout(tt);tt=setTimeout(()=>t.classList.remove("show"),2200)}
 
@@ -604,7 +621,7 @@ document.addEventListener("visibilitychange",()=>{if(document.visibilityState===
 
 document.querySelectorAll("#curView button").forEach(b=>b.onclick=()=>{curFirst=b.dataset.v;ls.set("curFirst",curFirst);render()});
 /* ---------- boot ---------- */
-resetForm();paintRates();render();
+resetForm();paintRates();render();paintErase();
 const h=location.hash.slice(1);if(["add","log","bal","set"].includes(h))go(h);
 initDb();
 })();
