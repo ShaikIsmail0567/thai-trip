@@ -58,6 +58,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);outline-
 .chip{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:7px 12px;font-size:.88rem;font-weight:500;cursor:pointer;min-height:36px}
 .chip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
 .chip.mini{padding:4px 10px;min-height:30px;font-size:.78rem;background:var(--sunk);border-color:transparent}
+.chip.mini[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
 .chip:focus-visible,.btn:focus-visible,.tab:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .seg{display:grid;grid-template-columns:repeat(4,1fr);background:var(--sunk);border-radius:10px;padding:3px;gap:3px}
 .seg button{border:0;background:transparent;border-radius:8px;padding:8px 4px;font-weight:600;font-size:.85rem;cursor:pointer}
@@ -215,6 +216,12 @@ textarea{min-height:90px;font-family:ui-monospace,Menlo,monospace;font-size:12px
         <span class="hint num" id="logCount"></span>
       </div>
       <div class="chips" id="logFilter"></div>
+      <div class="seg" id="logMode" hidden style="grid-template-columns:repeat(3,1fr)">
+        <button type="button" data-v="paid" aria-pressed="true">Paid by</button>
+        <button type="button" data-v="share" aria-pressed="false">Their share</button>
+        <button type="button" data-v="all" aria-pressed="false">Both</button>
+      </div>
+      <div class="note num" id="logSum" hidden></div>
       <div id="logList"></div>
     </div>
   </section>
@@ -333,7 +340,7 @@ let pending=new Set(ls.get("pending",[]));
 let ratesPending=ls.get("ratesPending",false);
 let me=ls.get("me","");
 let ignoreBefore=+ls.get("ignoreBefore",0)||0;
-let editing=null, logFilter="All", curFirst=ls.get("curFirst","INR");
+let editing=null, logFilter="All", logMode="paid", curFirst=ls.get("curFirst","INR");
 
 const today=()=>{const d=new Date();const s=d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");return s};
 const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
@@ -473,19 +480,33 @@ function settleUp(bal){
 function render(){
   const {bal,total,cash,forex,cats,L}=compute();
   // log
-  chipBtns($("#logFilter"),["All",...MEMBERS],m=>m===logFilter,m=>{logFilter=m;render()},"mini");
-  const shown=L.filter(e=>logFilter==="All"||e.payer===logFilter||e.split.includes(logFilter))
+  chipBtns($("#logFilter"),["All",...MEMBERS],m=>m===logFilter,m=>{logFilter=m;logMode="paid";render()},"mini");
+  const P=logFilter, person=P!=="All";
+  const splitOf=e=>e.split&&e.split.length?e.split:[e.payer];
+  const shareOf=e=>splitOf(e).includes(P)?toINR(e.amount,e.cur)/splitOf(e).length:0;
+  const shown=L.filter(e=>!person||(logMode==="paid"?e.payer===P:logMode==="share"?splitOf(e).includes(P):(e.payer===P||splitOf(e).includes(P))))
                .sort((a,b)=>(b.date+b.createdAt).localeCompare(a.date+a.createdAt));
+  $("#logMode").hidden=!person;segPaint("#logMode",logMode);
+  const ls_=$("#logSum");ls_.hidden=!person;
+  if(person){
+    const paidV=shown.filter(e=>e.payer===P).reduce((s,e)=>s+toINR(e.amount,e.cur),0);
+    const shareV=shown.filter(e=>e.kind!=="topup").reduce((s,e)=>s+shareOf(e),0);
+    const T=v=>fmtINR(v)+" ("+fmtTHB(v/rates.inrPerThb)+")";
+    ls_.textContent=logMode==="paid"?P+" paid "+T(paidV)+" across "+shown.length+" expense"+(shown.length===1?"":"s")+", Pearl loads included."
+      :logMode==="share"?P+"'s share: "+T(shareV)+" across "+shown.length+" expense"+(shown.length===1?"":"s")+", Pearl loads not included."
+      :P+" paid "+T(paidV)+" · their share "+T(shareV)+".";
+  }
   $("#logCount").textContent=shown.length+" entries";
   if(!shown.length){$("#logList").innerHTML='<div class="empty"><b>Nothing logged yet</b>Tap Add, type the amount, pick who paid. Takes five seconds.</div>'}
   else{
     const byDay={};shown.forEach(e=>(byDay[e.date]=byDay[e.date]||[]).push(e));
     $("#logList").innerHTML=Object.entries(byDay).map(([d,es])=>{
       const dt=new Date(d+"T12:00:00");const lab=isNaN(dt)?d:dt.toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short"});
-      const sum=es.filter(e=>e.kind!=="topup").reduce((s,e)=>s+toINR(e.amount,e.cur),0);
-      return '<div class="day"><div class="dayhead"><span>'+esc(lab)+'</span><span class="num">'+fmtINR(sum)+'</span></div>'+
+      const sum=person&&logMode==="paid"?es.reduce((s,e)=>s+toINR(e.amount,e.cur),0):person&&logMode==="share"?es.filter(e=>e.kind!=="topup").reduce((s,e)=>s+shareOf(e),0):es.filter(e=>e.kind!=="topup").reduce((s,e)=>s+toINR(e.amount,e.cur),0);
+      const head=person&&logMode==="all"?"paid "+fmtINR(es.filter(e=>e.payer===P).reduce((s,e)=>s+toINR(e.amount,e.cur),0))+" · share "+fmtINR(es.filter(e=>e.kind!=="topup").reduce((s,e)=>s+shareOf(e),0)):fmtINR(sum);
+      return '<div class="day"><div class="dayhead"><span>'+esc(lab)+'</span><span class="num">'+head+'</span></div>'+
       es.map(e=>{const who=e.split.length===MEMBERS.length?"all 7":sameSet(e.split,TRIP)?"trip crew":sameSet(e.split,TL)?"TL crew":e.split.length===1?e.split[0]:e.split.length+" people";
-        const extra=logFilter!=="All"&&e.split.includes(logFilter)?" · "+esc(logFilter)+"'s share "+fmtINR(toINR(e.amount,e.cur)/e.split.length):"";
+        const extra=person&&logMode!=="paid"&&splitOf(e).includes(P)?" · "+esc(P)+"'s share "+fmtINR(shareOf(e)):"";
         return '<button class="item" data-id="'+esc(e.id)+'"><span class="d">'+esc(e.desc)+(e.kind==="topup"?'<span class="tag">'+esc(e.pearls)+' pearls</span>':'')+'</span>'+
         '<span class="a num">'+esc(fmtAmt(e.amount,e.cur))+'</span>'+
         '<span class="m">'+esc(e.payer)+' · '+esc(e.method)+' · for '+esc(who)+extra+'</span>'+
@@ -660,6 +681,7 @@ document.addEventListener("visibilitychange",()=>{if(document.visibilityState===
 setInterval(()=>{if(document.visibilityState==="visible")syncNow()},60000);
 setInterval(paintSync,30000);
 
+document.querySelectorAll("#logMode button").forEach(b=>b.onclick=()=>{logMode=b.dataset.v;render()});
 document.querySelectorAll("#curView button").forEach(b=>b.onclick=()=>{curFirst=b.dataset.v;ls.set("curFirst",curFirst);render()});
 /* ---------- boot ---------- */
 resetForm();paintRates();paintSyncForm();render();paintErase();
