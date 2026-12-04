@@ -249,7 +249,8 @@ textarea{min-height:90px;font-family:ui-monospace,Menlo,monospace;font-size:12px
       <div id="days" style="display:grid;gap:8px"></div>
     </div>
     <div class="panel">
-      <h2>Payment methods</h2>
+      <h2>Money paid, by method</h2>
+      <span class="hint">Includes Pearl top-ups. Spending Pearls isn't counted again here, because that money left at the top-up.</span>
       <div id="methods" style="display:grid;gap:8px"></div>
     </div>
     <div class="panel">
@@ -263,14 +264,22 @@ textarea{min-height:90px;font-family:ui-monospace,Menlo,monospace;font-size:12px
   <section id="v-set" class="view" hidden>
     <div class="panel">
       <h2>Exchange rates</h2>
-      <span class="hint">Filled in with market rates from 3 Dec 2026: ₹2.73 per baht, ₹93.07 per dollar. The Pearl price (฿62.50) comes from a news report, so check it in the festival app. Your forex card and exchange counters will usually charge 1–3% more. Change these to what you actually paid and everyone's totals update.</span>
+      <span class="hint">Filled in with market rates from 3 Dec 2026: ₹2.73 per baht, ₹93.07 per dollar. Once a Pearl top-up is logged, Pearls are valued at what you actually paid for them, so the Pearl price below only matters before that. Your forex card and exchange counters will usually charge 1–3% more. Change these to what you actually paid and everyone's totals update.</span>
       <div class="field"><label class="label" for="rThb">₹ per 1 Thai baht</label><input id="rThb" type="number" step="any" inputmode="decimal"></div>
       <div class="field"><label class="label" for="rUsd">₹ per 1 US dollar</label><input id="rUsd" type="number" step="any" inputmode="decimal"></div>
-      <div class="field"><label class="label" for="rPearl">฿ per 1 Pearl</label><input id="rPearl" type="number" step="any" inputmode="decimal" placeholder="62.5"></div>
+      <div class="field"><label class="label" for="rPearl">฿ per 1 Pearl (until the first top-up is logged)</label><input id="rPearl" type="number" step="any" inputmode="decimal" placeholder="62.5"></div>
       <button class="btn" type="button" id="saveRates">Save rates</button>
     </div>
+    <div class="panel" id="autoSync">
+      <h2>Auto-sync</h2>
+      <span class="hint">Whenever this phone has internet, it uploads your expenses and downloads everyone else's. Every phone in the group must use the same group code. Offline, it keeps saving here and catches up later.</span>
+      <div class="field"><label class="label" for="groupCode">Group code</label><input id="groupCode" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="From the WhatsApp group"></div>
+      <div class="field" id="syncUrlField"><label class="label" for="syncUrlIn">Server address</label><input id="syncUrlIn" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="https://…/api/sync"></div>
+      <div class="row"><button class="btn" type="button" id="saveSync">Save</button><button class="btn ghost" type="button" id="syncNowBtn">Sync now</button></div>
+      <span class="hint" id="syncStatus"></span>
+    </div>
     <div class="panel" id="sharePanel">
-      <h2>Sync with the group on WhatsApp</h2>
+      <h2>Backup: sync through WhatsApp</h2>
       <span class="hint">No Claude account needed. Everyone logs what <b>they</b> paid on their own phone. Back on Wi-Fi, each person taps <b>Send on WhatsApp</b> and posts their code in the trip group. Then anyone can long-press, copy all the codes from the chat, paste them below and tap Merge. Pasting the same code twice is safe: nothing gets added twice, and the latest edit of each expense wins. AirDrop works too, even with no internet.</span>
       <div class="row">
         <a class="btn" id="waBtn" href="https://wa.me/" target="_blank" rel="noopener" style="text-align:center;text-decoration:none">Send on WhatsApp</a>
@@ -330,7 +339,11 @@ const today=()=>{const d=new Date();const s=d.getFullYear()+"-"+String(d.getMont
 const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const saveLocal=()=>{ls.set("exp",exp);ls.set("pending",[...pending]);ls.set("rates",rates);ls.set("ratesPending",ratesPending)};
 
-function toINR(a,c){a=+a||0;if(c==="INR")return a;if(c==="THB")return a*rates.inrPerThb;if(c==="USD")return a*rates.inrPerUsd;if(c==="PEARL")return a*rates.thbPerPearl*rates.inrPerThb;return 0}
+function moneyINR(a,c){a=+a||0;if(c==="INR")return a;if(c==="THB")return a*rates.inrPerThb;if(c==="USD")return a*rates.inrPerUsd;return 0}
+// One Pearl is worth what the group actually paid for Pearls (all top-ups); before any top-up, the Settings price.
+function pearlINR(){let money=0,p=0;for(const e of Object.values(exp)){if(!e.deleted&&e.kind==="topup"&&e.pearls>0){money+=moneyINR(e.amount,e.cur);p+=+e.pearls}}
+  return p>0&&money>0?money/p:(rates.thbPerPearl||DEF_RATES.thbPerPearl)*rates.inrPerThb}
+function toINR(a,c){return c==="PEARL"?(+a||0)*pearlINR():moneyINR(a,c)}
 const fmtINR=v=>"₹"+Math.round(v).toLocaleString("en-IN");
 const fmtTHB=v=>"฿"+Math.round(v).toLocaleString("en-IN");
 const fmtAmt=(a,c)=>c==="PEARL"?(+a).toLocaleString("en-IN",{maximumFractionDigits:1})+" pearls":SYM[c]+(+a).toLocaleString("en-IN",{maximumFractionDigits:2});
@@ -372,14 +385,13 @@ function updateConv(){
   let c="";
   if(a){
     if(F.cur!=="INR")c=fmtAmt(a,F.cur)+" ≈ "+fmtINR(toINR(a,F.cur));
-    if(F.cur==="PEARL"&&!rates.thbPerPearl)c="Set the Pearl price in Settings to see rupees.";
   }
   $("#conv").textContent=c;
   if(F.kind==="topup"){const p=+$("#pearls").value||0;$("#perHead").textContent=n&&p?(Math.round(p/n*10)/10)+" pearls each for "+n+" people":n+" selected";}
   else $("#perHead").textContent=n&&a?fmtAmt(a/n,F.cur)+" each ("+fmtINR(toINR(a,F.cur)/n)+") × "+n:n+" selected";
 }
-document.querySelectorAll("#kind button").forEach(b=>b.onclick=()=>{F.kind=b.dataset.v;
-  if(F.kind==="topup"){F.split=[...TL];F.cat="Tomorrowland";if(F.cur==="PEARL")F.cur="THB";if(F.method==="Pearls")F.method="Cash ฿"}paintForm()});
+document.querySelectorAll("#kind button").forEach(b=>b.onclick=()=>{const was=F.kind;F.kind=b.dataset.v;
+  if(F.kind==="topup"&&was!=="topup"){if(!editing)F.split=[...TL];F.cat="Tomorrowland";if(F.cur==="PEARL")F.cur="THB";if(F.method==="Pearls")F.method="Cash ฿"}paintForm()});
 document.querySelectorAll("#cur button").forEach(b=>b.onclick=()=>{F.cur=b.dataset.v;if(F.cur==="PEARL"){F.method="Pearls";F.cat="Tomorrowland"}else if(F.method==="Pearls")F.method="Cash ฿";paintForm()});
 $("#amt").oninput=updateConv;$("#pearls").oninput=updateConv;$("#date").onchange=e=>F.date=e.target.value;
 
@@ -426,10 +438,11 @@ function compute(){
   const L=live(), bal={};MEMBERS.forEach(m=>bal[m]={paid:0,share:0,spend:0,loaded:0,pspent:0});
   let total=0,cash=0,forex={},cats={};
   for(const e of L){
-    const v=toINR(e.amount,e.cur), n=e.split.length||1;
+    const split=e.split&&e.split.length?e.split:[e.payer];   // nobody picked -> payer's own cost
+    const v=toINR(e.amount,e.cur), n=split.length;
     if(!bal[e.payer])bal[e.payer]={paid:0,share:0,spend:0,loaded:0,pspent:0};
     bal[e.payer].paid+=v;
-    e.split.forEach(m=>{if(!bal[m])bal[m]={paid:0,share:0,spend:0,loaded:0,pspent:0};bal[m].share+=v/n;
+    split.forEach(m=>{if(!bal[m])bal[m]={paid:0,share:0,spend:0,loaded:0,pspent:0};bal[m].share+=v/n;
       if(e.kind==="topup")bal[m].loaded+=(e.pearls||0)/n;else bal[m].spend+=v/n});
     if(e.cur==="PEARL")bal[e.payer].pspent+=e.amount;
     if(e.kind!=="topup"){total+=v;cats[e.cat]=(cats[e.cat]||0)+v}
@@ -438,12 +451,21 @@ function compute(){
   }
   return {bal,total,cash,forex,cats,L};
 }
+// Whole-rupee nets that add up to exactly zero, so transfers and per-person figures always agree.
+function roundedNets(bal){
+  const names=Object.keys(bal),raw=names.map(m=>bal[m].paid-bal[m].share),r=raw.map(Math.round);
+  let diff=r.reduce((s,x)=>s+x,0);
+  const order=names.map((_,i)=>i).sort((x,y)=>Math.abs(raw[y])-Math.abs(raw[x]));
+  if(Math.abs(diff)>names.length)diff=0; // only fix rounding leftovers, never real gaps
+  for(let k=0;diff!==0&&k<order.length*2;k++){const i=order[k%order.length];const step=diff>0?-1:1;r[i]+=step;diff+=step}
+  const out={};names.forEach((m,i)=>out[m]=r[i]);return out;
+}
 function settleUp(bal){
-  const cr=[],db=[];
-  for(const[m,b]of Object.entries(bal)){const n=b.paid-b.share;if(n>1)cr.push([m,n]);else if(n<-1)db.push([m,-n])}
+  const nets=roundedNets(bal),cr=[],db=[];
+  for(const[m,n]of Object.entries(nets)){if(n>0)cr.push([m,n]);else if(n<0)db.push([m,-n])}
   cr.sort((a,b)=>b[1]-a[1]);db.sort((a,b)=>b[1]-a[1]);
   const out=[];let i=0,j=0;
-  while(i<db.length&&j<cr.length){const x=Math.min(db[i][1],cr[j][1]);out.push([db[i][0],cr[j][0],x]);db[i][1]-=x;cr[j][1]-=x;if(db[i][1]<1)i++;if(cr[j][1]<1)j++}
+  while(i<db.length&&j<cr.length){const x=Math.min(db[i][1],cr[j][1]);out.push([db[i][0],cr[j][0],x]);db[i][1]-=x;cr[j][1]-=x;if(db[i][1]===0)i++;if(cr[j][1]===0)j++}
   return out;
 }
 
@@ -477,21 +499,22 @@ function render(){
   const loaded=L.filter(e=>e.kind==="topup").reduce((s,e)=>s+(e.pearls||0),0);
   const mine=me&&bal[me]?bal[me].spend:0;
   $("#stats").innerHTML=tile("Group spend",total)+tile(me?esc(me)+"'s spend":"Your spend (pick “I'm”)",mine)+tile("Spent today",todayInr)+tile("Average per person",total/people)+
-    '<div class="stat"><span>Pearls loaded</span><b class="num">'+Math.round(loaded)+'</b><span class="num">'+fmtTHB(loaded*rates.thbPerPearl)+' · '+fmtINR(loaded*rates.thbPerPearl*rates.inrPerThb)+'</span></div>'+
+    '<div class="stat"><span>Pearls loaded</span><b class="num">'+Math.round(loaded)+'</b><span class="num">'+fmtTHB(toINR(loaded,'PEARL')/rates.inrPerThb)+' · '+fmtINR(toINR(loaded,'PEARL'))+'</span></div>'+
     '<div class="stat"><span>Entries</span><b class="num">'+L.length+'</b><span>from '+new Set(L.map(e=>e.by).filter(Boolean)).size+' phones</span></div>';
   const s=settleUp(bal);
   $("#settle").innerHTML=s.length?s.map(([f,t,x])=>{const[a,b]=dual(x);return '<div><span><b>'+esc(f)+'</b> → <b>'+esc(t)+'</b></span><span class="num" style="text-align:right"><b>'+a+'</b><br><small class="hint">'+b+'</small></span></div>'}).join(""):'<div><span>Everyone is square.</span><span></span></div>';
-  $("#people").innerHTML=MEMBERS.map(m=>{const b=bal[m],n=b.paid-b.share,[na,nb]=dual(Math.abs(n)),[sa]=dual(b.spend),[pa]=dual(b.paid);
+  const nets=roundedNets(bal);
+  $("#people").innerHTML=MEMBERS.map(m=>{const b=bal[m],n=nets[m],[na,nb]=dual(Math.abs(n)),[sa]=dual(b.spend),[pa]=dual(b.paid);
     const tag=m==="Anusha"?' <span class="tag">TL only</span>':m==="Seff"?' <span class="tag">no TL</span>':'';
-    const st=n>1?'<span class="pos">gets back '+na+'</span>':n<-1?'<span class="neg">owes '+na+'</span>':'<span class="hint">square</span>';
-    return '<div class="person"><span class="n">'+esc(m)+tag+'</span><span class="net num">'+st+'</span><span class="sub num">Spent '+sa+' · Paid '+pa+'</span><span class="sub2 num">'+(Math.abs(n)>1?nb:'')+'</span></div>'}).join("");
-  $("#pearlWallets").innerHTML=TL.map(m=>{const b=bal[m],left=b.loaded-b.pspent;return '<div><span class="label">'+esc(m)+'</span><b class="num">'+(Math.round(left*10)/10)+'</b><span class="hint num">loaded '+(Math.round(b.loaded*10)/10)+' · spent '+(Math.round(b.pspent*10)/10)+' · '+fmtTHB(left*rates.thbPerPearl)+' left</span></div>'}).join("");
+    const st=n>0?'<span class="pos">gets back '+na+'</span>':n<0?'<span class="neg">owes '+na+'</span>':'<span class="hint">square</span>';
+    return '<div class="person"><span class="n">'+esc(m)+tag+'</span><span class="net num">'+st+'</span><span class="sub num">Spent '+sa+' · Paid '+pa+'</span><span class="sub2 num">'+(n!==0?nb:'')+'</span></div>'}).join("");
+  $("#pearlWallets").innerHTML=TL.map(m=>{const b=bal[m],left=b.loaded-b.pspent;return '<div><span class="label">'+esc(m)+'</span><b class="num">'+(Math.round(left*10)/10)+'</b><span class="hint num">loaded '+(Math.round(b.loaded*10)/10)+' · spent '+(Math.round(b.pspent*10)/10)+' · '+fmtTHB(toINR(left,'PEARL')/rates.inrPerThb)+' left</span></div>'}).join("");
   const bars=(entries,el,empty)=>{const mx=entries[0]?Math.max(...entries.map(x=>x[1])):1;
     $(el).innerHTML=entries.length?entries.map(([c,v,sub])=>{const[a,b]=dual(v);return '<div class="cat2"><span>'+esc(c)+'</span><div class="bar"><i style="width:'+Math.max(2,v/mx*100)+'%"></i></div><span class="v num">'+a+'<small>'+(sub?esc(sub):b)+'</small></span></div>'}).join(""):'<span class="hint">'+empty+'</span>'};
   bars(Object.entries(cats).sort((a,b)=>b[1]-a[1]),"#cats","Categories show up after the first expense.");
   const dd={};L.filter(e=>e.kind!=="topup").forEach(e=>dd[e.date]=(dd[e.date]||0)+toINR(e.amount,e.cur));
   bars(Object.entries(dd).sort().map(([d,v])=>{const dt=new Date(d+"T12:00:00");return[isNaN(dt)?d:dt.toLocaleDateString("en-GB",{weekday:"short",day:"numeric"}),v]}),"#days","Daily totals show up after the first expense.");
-  const mm={};L.forEach(e=>{mm[e.method]=(mm[e.method]||0)+toINR(e.amount,e.cur)});
+  const mm={};L.forEach(e=>{if(e.method==="Pearls")return;mm[e.method]=(mm[e.method]||0)+toINR(e.amount,e.cur)});
   bars(Object.entries(mm).sort((a,b)=>b[1]-a[1]),"#methods","Shows cash vs forex vs cards once you log something.");
   const lg={};L.forEach(e=>{const k=e.by||"Unnamed phone";lg[k]=(lg[k]||0)+1});
   $("#loggers").innerHTML=Object.entries(lg).sort((a,b)=>b[1]-a[1]).map(([k,v])=>'<span class="chip mini">'+esc(k)+' · '+v+'</span>').join("")||'<span class="hint">No entries yet.</span>';
@@ -514,8 +537,8 @@ meSel.onchange=()=>{me=meSel.value;ls.set("me",me);if(!editing){F.payer=me||F.pa
 /* ---------- settings ---------- */
 function paintRates(){$("#rThb").value=rates.inrPerThb;$("#rUsd").value=rates.inrPerUsd;$("#rPearl").value=rates.thbPerPearl||""}
 $("#saveRates").onclick=()=>{
-  const t=+$("#rThb").value,u=+$("#rUsd").value,p=+$("#rPearl").value||0;
-  if(!(t>0)||!(u>0))return toast("Rates must be above zero");
+  const t=+$("#rThb").value,u=+$("#rUsd").value,p=+$("#rPearl").value;
+  if(!(t>0)||!(u>0)||!(p>0))return toast("All three rates must be above zero");
   rates={inrPerThb:t,inrPerUsd:u,thbPerPearl:p,updatedAt:Date.now()};ratesPending=true;saveLocal();render();updateConv();toast("Rates saved");flush();
 };
 function b64(bytes){let s="";for(let i=0;i<bytes.length;i+=0x8000)s+=String.fromCharCode.apply(null,bytes.subarray(i,i+0x8000));return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"")}
@@ -562,8 +585,8 @@ $("#doImport").onclick=async()=>{
 };
 function sanitize(r){return {id:String(r.id).slice(0,40),kind:r.kind==="topup"?"topup":"spend",amount:+r.amount||0,cur:["THB","INR","USD","PEARL"].includes(r.cur)?r.cur:"THB",
   pearls:+r.pearls||0,desc:String(r.desc||"").slice(0,80),cat:String(r.cat||"Other").slice(0,30),payer:String(r.payer||""),method:String(r.method||""),
-  split:(r.split||[]).map(String).slice(0,20),date:String(r.date||"").slice(0,10),createdAt:+r.createdAt||0,updatedAt:+r.updatedAt||0,deleted:!!r.deleted,by:String(r.by||"")}}
-function pickRates(r){return {inrPerThb:+r.inrPerThb||DEF_RATES.inrPerThb,inrPerUsd:+r.inrPerUsd||DEF_RATES.inrPerUsd,thbPerPearl:+r.thbPerPearl||0,updatedAt:+r.updatedAt||0}}
+  split:(Array.isArray(r.split)&&r.split.length?r.split:[r.payer||"?"]).map(String).slice(0,20),date:String(r.date||"").slice(0,10),createdAt:+r.createdAt||0,updatedAt:+r.updatedAt||0,deleted:!!r.deleted,by:String(r.by||"")}}
+function pickRates(r){return {inrPerThb:+r.inrPerThb||DEF_RATES.inrPerThb,inrPerUsd:+r.inrPerUsd||DEF_RATES.inrPerUsd,thbPerPearl:+r.thbPerPearl||DEF_RATES.thbPerPearl,updatedAt:+r.updatedAt||0}}
 
 let eraseArmed=false;
 function paintErase(){$("#eraseInfo").textContent=ignoreBefore?"Last erased "+new Date(ignoreBefore).toLocaleString("en-GB",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})+".":""}
@@ -577,53 +600,71 @@ $("#eraseBtn").onclick=()=>{
 /* ---------- toast ---------- */
 let tt;function toast(m){const t=$("#toast");t.textContent=m;t.classList.add("show");clearTimeout(tt);tt=setTimeout(()=>t.classList.remove("show"),2200)}
 
-/* ---------- cloud sync (when online) ---------- */
-let db=null,liveOK=false,syncErr=false,flushing=false;
+/* ---------- auto-sync through the group server (when online) ---------- */
+const DEFAULT_SYNC_URL="";   // set after the Vercel deploy, e.g. "https://thai-trip.vercel.app/api/sync"
+let syncUrl=ls.get("syncUrl","")||DEFAULT_SYNC_URL, group=ls.get("group","");
+let lastSync=+ls.get("lastSync",0)||0, syncing=false, syncErr="", syncTimer=null;
+const agoText=t=>{const m=Math.round((Date.now()-t)/60000);return m<1?"just now":m<60?m+" min ago":Math.round(m/60)+" h ago"};
 function paintSync(){
   const el=$("#sync"),n=pending.size+(ratesPending?1:0);
-  if(!db){el.textContent="Saved on this phone";el.className="pill";return}
-  if(syncErr||!liveOK){el.textContent=n?"Offline · "+n+" to upload":"Offline · saved here";el.className="pill warn";return}
-  el.textContent=n?"Uploading "+n+"…":"Synced with group";el.className="pill ok";
+  if(!syncUrl||!group){el.textContent="Saved on this phone";el.className="pill";}
+  else if(syncing){el.textContent="Syncing…";el.className="pill";}
+  else if(syncErr){el.textContent=n?"Offline · "+n+" to upload":"Offline · saved here";el.className="pill warn";}
+  else{el.textContent=n?n+" to upload":"Synced "+(lastSync?agoText(lastSync):"");el.className="pill ok";}
+  const st=$("#syncStatus");if(st)st.textContent=!group?"Enter the group code to turn on auto-sync.":syncErr?syncErr:lastSync?"Last synced "+agoText(lastSync)+". "+live().length+" expenses on this phone.":"Not synced yet.";
 }
-async function flush(){
-  if(!db||!liveOK||flushing)return;flushing=true;
+function flush(){clearTimeout(syncTimer);syncTimer=setTimeout(syncNow,800)}
+async function syncNow(){
+  if(!syncUrl||!group||syncing)return;
+  if(navigator.onLine===false){syncErr="No internet. Will sync when you're back online.";paintSync();return}
+  syncing=true;paintSync();
+  const sent=[...pending].map(id=>exp[id]).filter(e=>e&&(+e.createdAt||0)>=ignoreBefore);
+  const sentAt={};sent.forEach(e=>sentAt[e.id]=e.updatedAt);
+  const ctl=new AbortController();const to=setTimeout(()=>ctl.abort(),15000);
   try{
-    if(ratesPending){await db.doc("meta/settings").set({...rates});ratesPending=false;saveLocal()}
-    for(const id of [...pending]){const e=exp[id];if(!e){pending.delete(id);continue}
-      await db.collection("expenses").doc(id).set(JSON.parse(JSON.stringify(e)));pending.delete(id);ls.set("pending",[...pending]);paintSync()}
-    syncErr=false;
-  }catch(err){syncErr=true}
-  flushing=false;paintSync();
-}
-async function initDb(){
-  try{db=window.claude&&window.claude.use?await window.claude.use("db"):null}catch{db=null}
-  if(!db){paintSync();return}
-  paintSync();
-  const timer=setTimeout(()=>{if(!liveOK)paintSync()},10000);
-  db.collection("expenses").onSnapshot(snap=>{
-    let changed=false;const remote=new Set();
-    for(const d of snap.docs){remote.add(d.id);const r=d.data();if(!r)continue;const l=exp[d.id];
-      if(!l||(+r.updatedAt||0)>(+l.updatedAt||0)){exp[d.id]=sanitize({...r,id:d.id});pending.delete(d.id);changed=true}
-      else if((+r.updatedAt||0)<(+l.updatedAt||0))pending.add(d.id)}
-    if(!snap.metadata.fromCache){
-      if(!liveOK){liveOK=true;clearTimeout(timer);Object.keys(exp).forEach(id=>{if(!remote.has(id))pending.add(id)})}
-      syncErr=false;
+    const r=await fetch(syncUrl,{method:"POST",headers:{"Content-Type":"application/json"},signal:ctl.signal,
+      body:JSON.stringify({group,entries:sent,rates:ratesPending?rates:null})});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(d.error||("Server error "+r.status));
+    let changed=false;
+    for(const raw of d.entries||[]){
+      if(!raw||typeof raw.id!=="string"||!Array.isArray(raw.split))continue;
+      if((+raw.createdAt||0)<ignoreBefore)continue;
+      const l=exp[raw.id];
+      if(!l||(+raw.updatedAt||0)>(+l.updatedAt||0)){exp[raw.id]=sanitize(raw);changed=true}
     }
-    if(changed)saveLocal();
-    render();flush();
-  },()=>{syncErr=true;paintSync()});
-  db.doc("meta/settings").onSnapshot(d=>{
-    if(d.exists){const r=d.data();if((+r.updatedAt||0)>(+rates.updatedAt||0)){rates=Object.assign({},DEF_RATES,pickRates(r));ratesPending=false;saveLocal();paintRates();render();updateConv()}}
-  },()=>{});
+    // uploaded entries that did not change meanwhile are done
+    for(const id in sentAt){if(exp[id]&&exp[id].updatedAt===sentAt[id])pending.delete(id)}
+    for(const id of [...pending]){if(!exp[id]||(+exp[id].createdAt||0)<ignoreBefore)pending.delete(id)}
+    if(ratesPending)ratesPending=false;
+    if(d.rates&&(+d.rates.updatedAt||0)>(+rates.updatedAt||0)){rates=Object.assign({},DEF_RATES,pickRates(d.rates));paintRates();updateConv();changed=true}
+    lastSync=Date.now();ls.set("lastSync",lastSync);syncErr="";
+    saveLocal();if(changed)render();
+  }catch(err){syncErr=err&&err.name==="AbortError"?"Server took too long. Will retry.":(err&&err.message&&!/fetch|network|load failed/i.test(err.message)?err.message:"Couldn't reach the server. Will retry when online.")}
+  clearTimeout(to);syncing=false;paintSync();
+  if(!syncErr&&pending.size)flush();
 }
-addEventListener("online",()=>{syncErr=false;flush()});
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")flush()});
+function paintSyncForm(){$("#groupCode").value=group;$("#syncUrlIn").value=syncUrl}
+$("#saveSync").onclick=()=>{
+  const g=$("#groupCode").value.trim(),u=$("#syncUrlIn").value.trim();
+  if(g&&!/^[A-Za-z0-9-]{6,64}$/.test(g))return toast("Group code: 6 or more letters, numbers or dashes");
+  if(u&&!/^https:\/\/[^\s]+$/.test(u))return toast("Server address must start with https://");
+  const changedGroup=g!==group;
+  group=g;syncUrl=u||DEFAULT_SYNC_URL;ls.set("group",group);ls.set("syncUrl",u);
+  if(changedGroup){Object.keys(exp).forEach(id=>{if((+exp[id].createdAt||0)>=ignoreBefore)pending.add(id)});ratesPending=ratesPending||rates.updatedAt>1;saveLocal()}
+  toast(group?"Auto-sync on":"Auto-sync off");syncErr="";paintSync();syncNow();
+};
+$("#syncNowBtn").onclick=()=>{syncErr="";syncNow()};
+addEventListener("online",()=>{syncErr="";syncNow()});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")syncNow()});
+setInterval(()=>{if(document.visibilityState==="visible")syncNow()},60000);
+setInterval(paintSync,30000);
 
 document.querySelectorAll("#curView button").forEach(b=>b.onclick=()=>{curFirst=b.dataset.v;ls.set("curFirst",curFirst);render()});
 /* ---------- boot ---------- */
-resetForm();paintRates();render();paintErase();
+resetForm();paintRates();paintSyncForm();render();paintErase();
 const h=location.hash.slice(1);if(["add","log","bal","set"].includes(h))go(h);
-initDb();
+syncNow();
 })();
 </script>
 <script>
