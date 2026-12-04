@@ -601,7 +601,7 @@ $("#eraseBtn").onclick=()=>{
 let tt;function toast(m){const t=$("#toast");t.textContent=m;t.classList.add("show");clearTimeout(tt);tt=setTimeout(()=>t.classList.remove("show"),2200)}
 
 /* ---------- auto-sync through the group server (when online) ---------- */
-const DEFAULT_SYNC_URL="";   // set after the Vercel deploy, e.g. "https://thai-trip.vercel.app/api/sync"
+const DEFAULT_SYNC_URL="https://thai-trip-xi.vercel.app/api/sync";
 let syncUrl=ls.get("syncUrl","")||DEFAULT_SYNC_URL, group=ls.get("group","");
 let lastSync=+ls.get("lastSync",0)||0, syncing=false, syncErr="", syncTimer=null;
 const agoText=t=>{const m=Math.round((Date.now()-t)/60000);return m<1?"just now":m<60?m+" min ago":Math.round(m/60)+" h ago"};
@@ -644,7 +644,7 @@ async function syncNow(){
   clearTimeout(to);syncing=false;paintSync();
   if(!syncErr&&pending.size)flush();
 }
-function paintSyncForm(){$("#groupCode").value=group;$("#syncUrlIn").value=syncUrl}
+function paintSyncForm(){$("#groupCode").value=group;$("#syncUrlIn").value=syncUrl===DEFAULT_SYNC_URL?"":syncUrl;$("#syncUrlField").hidden=!!DEFAULT_SYNC_URL&&syncUrl===DEFAULT_SYNC_URL}
 $("#saveSync").onclick=()=>{
   const g=$("#groupCode").value.trim(),u=$("#syncUrlIn").value.trim();
   if(g&&!/^[A-Za-z0-9-]{6,64}$/.test(g))return toast("Group code: 6 or more letters, numbers or dashes");
