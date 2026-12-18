@@ -28,9 +28,22 @@ function clean(e) {
     id: e.id, kind: e.kind === "topup" ? "topup" : "spend", amount: Math.max(0, num(e.amount)),
     cur: CURS.includes(e.cur) ? e.cur : "THB", pearls: Math.max(0, num(e.pearls)),
     desc: str(e.desc, 80), cat: str(e.cat, 30), payer: str(e.payer, 30), method: str(e.method, 30),
-    split: (e.split.length ? e.split : [e.payer || "?"]).slice(0, 20).map(s => str(s, 30)), date: str(e.date, 10),
+    split: e.split.slice(0, 20).map(s => str(s, 30)),
+    parts: Array.isArray(e.parts) ? e.parts.slice(0, 10).filter(p => p && Array.isArray(p.split)).map(p => ({
+      label: str(p.label, 30), amount: Math.max(0, num(p.amount)), split: p.split.slice(0, 20).map(s => str(s, 30)) })) : [], date: str(e.date, 10),
     createdAt: num(e.createdAt), updatedAt: num(e.updatedAt), deleted: !!e.deleted, by: str(e.by, 30),
+    history: cleanHistory(e.history),
   };
+}
+function cleanHistory(h) {
+  if (!Array.isArray(h)) return [];
+  const out = h.slice(-40).filter(ev => ev && ["created", "edited", "deleted", "restored"].includes(ev.act)).map(ev => {
+    const o = { at: num(ev.at), by: str(ev.by, 30), act: ev.act };
+    if (ev.undo) o.undo = true;
+    if (Array.isArray(ev.ch)) o.ch = ev.ch.slice(0, 12).filter(c => c && typeof c.f === "string").map(c => ({ f: str(c.f, 12), from: c.from, to: c.to }));
+    return o;
+  });
+  return JSON.stringify(out).length <= 20000 ? out : out.slice(-10);
 }
 function cleanRates(r) {
   if (!r || !(num(r.inrPerThb) > 0) || !(num(r.inrPerUsd) > 0)) return null;
