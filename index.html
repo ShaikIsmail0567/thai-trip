@@ -117,6 +117,28 @@ th{font-size:.7rem;text-transform:uppercase;letter-spacing:.06em;color:var(--mut
 .breakdown{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:.82rem}
 .breakdown b{font-weight:600}
 .warn{color:var(--bad);font-weight:600}
+.panel>*{min-width:0}
+#logExp,#logAct{grid-template-columns:minmax(0,1fr)}
+#logList .scroll{max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+.logt{border-collapse:collapse;font-size:.82rem;min-width:540px;width:100%}
+.logt th{position:sticky;top:0;background:var(--surface);text-align:left;font-size:.68rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600;padding:8px 6px;border-bottom:1px solid var(--line);white-space:nowrap}
+.logt td{padding:9px 6px;border-bottom:1px solid var(--line);vertical-align:top;text-align:left}
+.logt .r{text-align:right;white-space:nowrap}
+.logt tbody tr.rec{cursor:pointer}
+.logt tbody tr.rec:active,.logt tbody tr.rec:hover{background:var(--sunk)}
+.logt tr.dayrow td{background:var(--sunk);font-weight:700;font-size:.78rem;color:var(--muted);padding:6px}
+.logt .what{min-width:140px;font-weight:600}
+.logt .sub{display:block;font-size:.72rem;color:var(--muted);font-weight:400;margin-top:2px}
+.logt .nowrap{white-space:nowrap}
+.edited{display:inline-block;font-size:.66rem;font-weight:700;padding:1px 5px;border-radius:5px;background:var(--sunk);color:var(--accent);margin-left:4px;vertical-align:1px}
+.ev{display:grid;gap:4px;padding:10px 2px;border-top:1px solid var(--line)}
+.ev:first-child{border-top:0}
+.ev .top{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.ev .who{font-weight:600}
+.ev .when{font-size:.75rem;color:var(--muted);white-space:nowrap}
+.ev ul{margin:0;padding-left:18px;font-size:.84rem}
+.ev .act-del{color:var(--bad)} .ev .act-add{color:var(--good)} .ev .act-edit{color:var(--accent)}
+.ev .btn{padding:7px 12px;font-size:.82rem;justify-self:start}
 .pearl{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}
 .pearl div{background:var(--gold-soft);border-radius:12px;padding:10px 12px}
 .pearl b{display:block;font-family:var(--display);font-size:1.3rem;color:var(--gold)}
@@ -215,12 +237,21 @@ textarea{min-height:90px;font-family:ui-monospace,Menlo,monospace;font-size:12px
         <button class="btn ghost" type="button" id="cancelEdit">Cancel edit</button>
         <button class="btn danger" type="button" id="delBtn">Delete</button>
       </div>
+      <div class="field" id="entryHistBox" hidden>
+        <span class="label">History of this expense</span>
+        <div id="entryHist"></div>
+      </div>
     </form>
   </section>
 
   <!-- LOG -->
   <section id="v-log" class="view" hidden>
     <div class="panel">
+      <div class="seg" id="logView" style="grid-template-columns:1fr 1fr">
+        <button type="button" data-v="list" aria-pressed="true">Expenses</button>
+        <button type="button" data-v="activity" aria-pressed="false">Edit history</button>
+      </div>
+      <div id="logExp" style="display:grid;gap:12px">
       <div class="row" style="justify-content:space-between;align-items:center">
         <h2>All expenses</h2>
         <span class="hint num" id="logCount"></span>
@@ -233,6 +264,14 @@ textarea{min-height:90px;font-family:ui-monospace,Menlo,monospace;font-size:12px
       </div>
       <div class="note num" id="logSum" hidden></div>
       <div id="logList"></div>
+      <span class="hint">Tap a row to edit it. Swipe the table sideways to see every column.</span>
+      </div>
+      <div id="logAct" hidden style="display:grid;gap:12px">
+        <div class="row" style="justify-content:space-between;align-items:center"><h2>Edit history</h2><span class="hint num" id="actCount"></span></div>
+        <span class="hint">Every add, edit and delete, newest first, with who did it. Tap <b>Undo this edit</b> to put the old values back, or <b>Restore</b> to bring back a deleted expense.</span>
+        <div class="chips" id="actFilter"></div>
+        <div id="actList"></div>
+      </div>
     </div>
   </section>
 
@@ -275,10 +314,16 @@ textarea{min-height:90px;font-family:ui-monospace,Menlo,monospace;font-size:12px
       <div class="chips" id="loggers"></div>
       <span class="hint">Based on the name each phone picked under “I'm”.</span>
     </div>
+    <button class="btn ghost xlBtn" type="button" id="xlSum">Download Excel backup</button>
   </section>
 
   <!-- SETTINGS -->
   <section id="v-set" class="view" hidden>
+    <div class="panel">
+      <h2>Excel backup</h2>
+      <span class="hint">Downloads every expense on this phone as an Excel file: a summary with who pays whom, all expenses with each person's share, and one sheet per person. Works offline. On iPhone, pick <b>Save to Files</b> or send it to the WhatsApp group so there's a copy if anything gets deleted.</span>
+      <button class="btn xlBtn" type="button" id="xlSet">Download Excel</button>
+    </div>
     <div class="panel">
       <h2>Exchange rates</h2>
       <span class="hint">Filled in with market rates from 3 Dec 2026: ₹2.73 per baht, ₹93.07 per dollar. Once a Pearl top-up is logged, Pearls are valued at what you actually paid for them, so the Pearl price below only matters before that. Your forex card and exchange counters will usually charge 1–3% more. Change these to what you actually paid and everyone's totals update.</span>
@@ -344,7 +389,7 @@ let pending=new Set(ls.get("pending",[]));
 let ratesPending=ls.get("ratesPending",false);
 let me=ls.get("me","");
 let ignoreBefore=+ls.get("ignoreBefore",0)||0;
-let editing=null, logFilter="All", logMode="paid", curFirst=ls.get("curFirst","INR");
+let editing=null, logFilter="All", logMode="paid", logView="list", actFilter="All", curFirst=ls.get("curFirst","INR");
 
 const today=()=>{const d=new Date();const s=d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");return s};
 const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
@@ -379,7 +424,7 @@ function resetForm(){
   $("#amt").value="";$("#desc").value="";$("#pearls").value="";
   if(F.date<"2026-12-03"||F.date>"2026-12-16")F.date="2026-12-03";
   $("#date").value=F.date;
-  $("#formTitle").textContent="Add an expense";$("#saveBtn").textContent="Save expense";$("#editRow").hidden=true;
+  $("#formTitle").textContent="Add an expense";$("#saveBtn").textContent="Save expense";$("#editRow").hidden=true;$("#entryHistBox").hidden=true;
   paintForm();
 }
 function chipBtns(el,items,isOn,onTap,cls=""){
@@ -447,6 +492,7 @@ $("#amt").oninput=updateConv;$("#pearls").oninput=updateConv;$("#date").onchange
 
 $("#form").onsubmit=e=>{
   e.preventDefault();
+  if(needMe())return;
   const a=+$("#amt").value;
   if(!(a>0))return toast("Enter an amount first");
   const top=F.kind==="topup";
@@ -463,7 +509,9 @@ $("#form").onsubmit=e=>{
   exp[id]={id,kind:F.kind,amount:a,cur:F.cur,pearls:top?p:0,desc:$("#desc").value.trim()||(top?"Pearl top-up":F.cat),
     cat:top?"Pearl top-up":F.cat,payer:F.payer,method:F.method,split:[...F.split],date:$("#date").value||today(),
     parts:parts.map(p=>({label:(p.label||"").trim().slice(0,30),amount:+p.amount,split:[...p.split]})),
-    createdAt:prev.createdAt||Date.now(),updatedAt:Date.now(),deleted:false,by:me||""};
+    createdAt:prev.createdAt||Date.now(),updatedAt:Date.now(),deleted:false,by:prev.by||me||"",history:prev.history};
+  if(editing){const ch=diffEntry(prev,exp[id]);if(!ch.length){exp[id]=prev;toast("No changes to save");return}addHist(exp[id],{act:"edited",ch})}
+  else exp[id].history=[{at:exp[id].createdAt,by:me||"",act:"created"}];
   pending.add(id);saveLocal();
   toast(editing?"Expense updated":"Saved · "+fmtAmt(a,F.cur));
   const wasEditing=!!editing;
@@ -477,7 +525,7 @@ let delArmed=false;
 $("#delBtn").onclick=()=>{
   if(!delArmed){delArmed=true;$("#delBtn").textContent="Tap again to delete";setTimeout(()=>{delArmed=false;$("#delBtn").textContent="Delete"},3000);return}
   delArmed=false;$("#delBtn").textContent="Delete";
-  if(editing&&exp[editing]){exp[editing]={...exp[editing],deleted:true,updatedAt:Date.now()};pending.add(editing);saveLocal();toast("Expense deleted");flush()}
+  if(editing&&exp[editing]){if(needMe())return;exp[editing]=addHist({...exp[editing],deleted:true,updatedAt:Date.now()},{act:"deleted"});pending.add(editing);saveLocal();toast("Expense deleted");flush()}
   resetForm();render();go("log");
 };
 function startEdit(id){
@@ -486,8 +534,63 @@ function startEdit(id){
   F={kind:x.kind||"spend",cur:x.cur,cat:x.kind==="topup"?"Tomorrowland":x.cat,payer:x.payer,method:x.method,split:[...x.split],parts:(x.parts||[]).map(p=>({label:p.label||"",amount:+p.amount,split:[...p.split]})),date:x.date};
   $("#amt").value=x.amount;$("#desc").value=x.desc;$("#pearls").value=x.pearls||"";$("#date").value=x.date;
   $("#formTitle").textContent="Edit expense";$("#saveBtn").textContent="Save changes";$("#editRow").hidden=false;
+  const h=histOf(x);$("#entryHistBox").hidden=false;$("#entryHist").innerHTML=h.map((ev,i)=>evHTML(x,ev,i,false)).reverse().join("");wireHistButtons($("#entryHist"));
   paintForm();go("add");window.scrollTo(0,0);
 }
+
+/* ---------- edit history ---------- */
+const HFIELDS=[["desc","What for"],["amount","Amount"],["cur","Currency"],["cat","Category"],["payer","Paid by"],["method","Paid with"],["split","Split between"],["date","Date"],["pearls","Pearls"],["kind","Type"],["parts","Custom split"]];
+const HLABEL=Object.fromEntries(HFIELDS);
+function hval(f,v){
+  if(f==="split")return Array.isArray(v)&&v.length?(v.length===MEMBERS.length?"all 7":sameSet(v,TRIP)?"trip crew":sameSet(v,TL)?"Tomorrowland crew":v.join(", ")):"nobody";
+  if(f==="parts")return Array.isArray(v)&&v.length?v.map(p=>(p.label||"Part")+" "+p.amount+" for "+(p.split||[]).length).join("; "):"none";
+  if(f==="kind")return v==="topup"?"Pearl top-up":"Spend";
+  if(f==="cur")return v==="PEARL"?"Pearls":String(v);
+  if(v==null||v==="")return "(blank)";
+  return String(v);
+}
+function diffEntry(a,b){const ch=[];for(const [f] of HFIELDS){const x=a[f]??(f==="parts"?[]:""),y=b[f]??(f==="parts"?[]:"");if(JSON.stringify(x)!==JSON.stringify(y))ch.push({f,from:x,to:y})}return ch}
+function histOf(e){const h=Array.isArray(e.history)?e.history:[];return h.length?h:[{at:e.createdAt||e.updatedAt||0,by:e.by||"",act:"created"}]}
+function addHist(e,ev){e.history=[...histOf(e),Object.assign({at:Date.now(),by:me||""},ev)].slice(-40);return e}
+const whenTxt=t=>t?new Date(t).toLocaleString("en-GB",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}):"";
+function evHTML(e,ev,i,withTitle){
+  const name=esc(ev.by||"Someone"),title=withTitle?' “'+esc(e.desc)+'” '+esc(fmtAmt(e.amount,e.cur)):"";
+  const verb=ev.act==="created"?'<span class="act-add">added</span>':ev.act==="deleted"?'<span class="act-del">deleted</span>':ev.act==="restored"?'<span class="act-add">restored</span>':ev.undo?'<span class="act-edit">undid an edit on</span>':'<span class="act-edit">edited</span>';
+  const changes=(ev.ch||[]).map(c=>'<li>'+esc(HLABEL[c.f]||c.f)+': '+esc(hval(c.f,c.from))+' → <b>'+esc(hval(c.f,c.to))+'</b></li>').join("");
+  const isLast=i===histOf(e).length-1;
+  let btn="";
+  if(ev.act==="edited"&&(ev.ch||[]).length&&!e.deleted)btn='<button type="button" class="btn ghost undoBtn" data-id="'+esc(e.id)+'" data-i="'+i+'">Undo this edit</button>';
+  if(ev.act==="deleted"&&isLast&&e.deleted)btn='<button type="button" class="btn ghost restoreBtn" data-id="'+esc(e.id)+'">Restore</button>';
+  return '<div class="ev"><div class="top"><span><span class="who">'+name+'</span> '+verb+title+'</span><span class="when">'+esc(whenTxt(ev.at))+'</span></div>'+(changes?'<ul>'+changes+'</ul>':'')+btn+'</div>';
+}
+function wireHistButtons(root){
+  root.querySelectorAll(".undoBtn").forEach(b=>b.onclick=()=>armed(b,"Tap again to undo",()=>undoEdit(b.dataset.id,+b.dataset.i)));
+  root.querySelectorAll(".restoreBtn").forEach(b=>b.onclick=()=>armed(b,"Tap again to restore",()=>restoreEntry(b.dataset.id)));
+}
+function armed(b,msg,fn){if(b.dataset.armed){fn();return}const old=b.textContent;b.dataset.armed="1";b.textContent=msg;setTimeout(()=>{if(b.isConnected){delete b.dataset.armed;b.textContent=old}},3500)}
+function needMe(){if(!me){toast("Pick your name under “I'm” on the Add tab first");go("add");$("#me").focus();return true}return false}
+function undoEdit(id,i){
+  if(needMe())return;const e=exp[id];if(!e)return;const ev=histOf(e)[i];if(!ev||!ev.ch)return;
+  const before=JSON.parse(JSON.stringify(e)),next=JSON.parse(JSON.stringify(e));
+  ev.ch.forEach(c=>{next[c.f]=JSON.parse(JSON.stringify(c.from))});
+  const ch=diffEntry(before,next);if(!ch.length)return toast("Nothing to undo: it already has those values");
+  next.updatedAt=Date.now();addHist(next,{act:"edited",undo:true,ch});exp[id]=next;pending.add(id);saveLocal();render();flush();
+  if(editing===id)startEdit(id);toast("Edit undone");
+}
+function restoreEntry(id){
+  if(needMe())return;const e=exp[id];if(!e||!e.deleted)return;
+  const next={...e,deleted:false,updatedAt:Date.now()};addHist(next,{act:"restored"});exp[id]=next;pending.add(id);saveLocal();render();flush();toast("Expense restored");
+}
+function renderActivity(){
+  const evs=[];Object.values(exp).forEach(e=>{if((+e.createdAt||0)<ignoreBefore)return;histOf(e).forEach((ev,i)=>evs.push({e,ev,i}))});
+  const who=[...new Set(evs.map(x=>x.ev.by||"Someone"))];
+  chipBtns($("#actFilter"),["All",...MEMBERS.filter(m=>who.includes(m)),...(who.includes("Someone")?["Someone"]:[])],m=>m===actFilter,m=>{actFilter=m;renderActivity()},"mini");
+  const list=evs.filter(x=>actFilter==="All"||(x.ev.by||"Someone")===actFilter).sort((a,b)=>(b.ev.at||0)-(a.ev.at||0));
+  $("#actCount").textContent=list.length+" events";
+  $("#actList").innerHTML=list.length?list.slice(0,300).map(x=>evHTML(x.e,x.ev,x.i,true)).join(""):'<div class="empty"><b>No history yet</b>Adds, edits and deletes show up here.</div>';
+  wireHistButtons($("#actList"));
+}
+document.querySelectorAll("#logView button").forEach(b=>b.onclick=()=>{logView=b.dataset.v;render()});
 
 /* ---------- maths ---------- */
 function compute(){
@@ -545,22 +648,32 @@ function render(){
       :P+" paid "+T(paidV)+" · their share "+T(shareV)+".";
   }
   $("#logCount").textContent=shown.length+" entries";
+  segPaint("#logView",logView);$("#logExp").hidden=logView!=="list";$("#logAct").hidden=logView!=="activity";
+  if(logView==="activity")renderActivity();
   if(!shown.length){$("#logList").innerHTML='<div class="empty"><b>Nothing logged yet</b>Tap Add, type the amount, pick who paid. Takes five seconds.</div>'}
   else{
+    const shareCol=person&&logMode!=="paid";
     const byDay={};shown.forEach(e=>(byDay[e.date]=byDay[e.date]||[]).push(e));
-    $("#logList").innerHTML=Object.entries(byDay).map(([d,es])=>{
+    const ncol=shareCol?7:6;
+    const rows=Object.entries(byDay).map(([d,es])=>{
       const dt=new Date(d+"T12:00:00");const lab=isNaN(dt)?d:dt.toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short"});
       const sum=person&&logMode==="paid"?es.reduce((s,e)=>s+toINR(e.amount,e.cur),0):person&&logMode==="share"?es.filter(e=>e.kind!=="topup").reduce((s,e)=>s+shareOf(e),0):es.filter(e=>e.kind!=="topup").reduce((s,e)=>s+toINR(e.amount,e.cur),0);
       const head=person&&logMode==="all"?"paid "+fmtINR(es.filter(e=>e.payer===P).reduce((s,e)=>s+toINR(e.amount,e.cur),0))+" · share "+fmtINR(es.filter(e=>e.kind!=="topup").reduce((s,e)=>s+shareOf(e),0)):fmtINR(sum);
-      return '<div class="day"><div class="dayhead"><span>'+esc(lab)+'</span><span class="num">'+head+'</span></div>'+
-      es.map(e=>{const who=partsOf(e).length?"custom split, "+splitOf(e).length+" people":e.split.length===MEMBERS.length?"all 7":sameSet(e.split,TRIP)?"trip crew":sameSet(e.split,TL)?"TL crew":e.split.length===1?e.split[0]:e.split.length?e.split.length+" people":e.payer;
-        const partTxt=partsOf(e).map(pt=>" · "+esc(pt.label||"Part")+" "+esc(fmtAmt(pt.amount,e.cur))+" for "+pt.split.length).join("");
-        const extra=person&&logMode!=="paid"&&splitOf(e).includes(P)?" · "+esc(P)+"'s share "+fmtINR(shareOf(e)):"";
-        return '<button class="item" data-id="'+esc(e.id)+'"><span class="d">'+esc(e.desc)+(e.kind==="topup"?'<span class="tag">'+esc(e.pearls)+' pearls</span>':'')+'</span>'+
-        '<span class="a num">'+esc(fmtAmt(e.amount,e.cur))+'</span>'+
-        '<span class="m">'+esc(e.payer)+' · '+esc(e.method)+' · for '+esc(who)+partTxt+extra+'</span>'+
-        '<span class="i num">'+(e.cur==="INR"?"":fmtINR(toINR(e.amount,e.cur)))+'</span></button>'}).join("")+'</div>'}).join("");
-    document.querySelectorAll("#logList .item").forEach(b=>b.onclick=()=>startEdit(b.dataset.id));
+      return '<tr class="dayrow"><td colspan="'+ncol+'">'+esc(lab)+' · '+head+'</td></tr>'+es.map(e=>{
+        const who=partsOf(e).length?"custom split, "+splitOf(e).length+" people":e.split.length===MEMBERS.length?"all 7":sameSet(e.split,TRIP)?"trip crew":sameSet(e.split,TL)?"TL crew":e.split.length===1?e.split[0]:e.split.length?e.split.length+" people":e.payer;
+        const h=histOf(e),last=h[h.length-1],edits=h.filter(x=>x.act==="edited").length;
+        const ed=edits?'<span class="edited">✎ '+esc(last.by||"edited")+'</span>':'';
+        const partTxt=partsOf(e).map(pt=>esc(pt.label||"Part")+" "+esc(fmtAmt(pt.amount,e.cur))+" for "+pt.split.length).join(" · ");
+        const dd=new Date(e.date+"T12:00:00"),dl=isNaN(dd)?e.date:dd.toLocaleDateString("en-GB",{day:"numeric",month:"short"});
+        return '<tr class="rec" data-id="'+esc(e.id)+'"><td class="nowrap">'+esc(dl)+'</td>'+
+          '<td class="what">'+esc(e.desc)+(e.kind==="topup"?'<span class="tag">'+esc(e.pearls)+' pearls</span>':'')+ed+'<span class="sub">'+esc(e.method)+(e.by?' · logged by '+esc(e.by):'')+'</span></td>'+
+          '<td class="r num"><b>'+esc(fmtAmt(e.amount,e.cur))+'</b>'+(e.cur==="INR"?'':'<span class="sub">'+fmtINR(toINR(e.amount,e.cur))+'</span>')+'</td>'+
+          (shareCol?'<td class="r num">'+(splitOf(e).includes(P)?fmtINR(shareOf(e)):'')+'</td>':'')+
+          '<td>'+esc(e.payer)+'</td>'+
+          '<td>'+esc(who)+(partTxt?'<span class="sub">'+partTxt+'</span>':'')+'</td>'+
+          '<td>'+esc(e.cat)+'</td></tr>'}).join("")}).join("");
+    $("#logList").innerHTML='<div class="scroll"><table class="logt"><thead><tr><th>Date</th><th>What for</th><th class="r">Amount</th>'+(shareCol?'<th class="r">'+esc(P)+"'s share</th>":'')+'<th>Paid by</th><th>Split</th><th>Category</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+    document.querySelectorAll("#logList tr.rec").forEach(r=>r.onclick=()=>startEdit(r.dataset.id));
   }
   const dual=inr=>{const t=inr/rates.inrPerThb;return curFirst==="INR"?[fmtINR(inr),fmtTHB(t)]:[fmtTHB(t),fmtINR(inr)]};
   const tile=(lab,inr,extra)=>{const[a,b]=dual(inr);return '<div class="stat"><span>'+lab+'</span><b class="num">'+a+'</b><span class="num">'+b+(extra?' · '+extra:'')+'</span></div>'};
@@ -614,7 +727,7 @@ $("#saveRates").onclick=()=>{
 function b64(bytes){let s="";for(let i=0;i<bytes.length;i+=0x8000)s+=String.fromCharCode.apply(null,bytes.subarray(i,i+0x8000));return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"")}
 function unb64(t){t=t.replace(/-/g,"+").replace(/_/g,"/");while(t.length%4)t+="=";const s=atob(t),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return u}
 async function makeCode(){
-  const json=JSON.stringify({ttl:1,from:me||"",exp:Object.values(exp).map(e=>[e.id,e.kind==="topup"?1:0,e.amount,e.cur,e.pearls||0,e.desc,e.cat,e.payer,e.method,e.split.join(","),e.date,e.createdAt,e.updatedAt,e.deleted?1:0,e.by||"",partsOf(e).length?partsOf(e):0]),rates});
+  const json=JSON.stringify({ttl:1,from:me||"",exp:Object.values(exp).map(e=>[e.id,e.kind==="topup"?1:0,e.amount,e.cur,e.pearls||0,e.desc,e.cat,e.payer,e.method,e.split.join(","),e.date,e.createdAt,e.updatedAt,e.deleted?1:0,e.by||"",partsOf(e).length?partsOf(e):0,e.history&&e.history.length?e.history:0]),rates});
   const raw=new TextEncoder().encode(json);
   try{if(typeof CompressionStream!=="undefined"){const z=new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());return "TRIPCODE1."+b64(z)+"."}}catch{}
   return "TRIPCODE0."+b64(raw)+".";
@@ -624,7 +737,7 @@ async function readCode(c){
   let bytes=unb64(m[2]);
   if(m[1]==="1")bytes=new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
   const d=JSON.parse(new TextDecoder().decode(bytes));
-  d.exp=(d.exp||[]).map(a=>Array.isArray(a)?{id:a[0],kind:a[1]?"topup":"spend",amount:a[2],cur:a[3],pearls:a[4],desc:a[5],cat:a[6],payer:a[7],method:a[8],split:String(a[9]||"").split(",").filter(Boolean),date:a[10],createdAt:a[11],updatedAt:a[12],deleted:!!a[13],by:a[14],parts:Array.isArray(a[15])?a[15]:[]}:a);
+  d.exp=(d.exp||[]).map(a=>Array.isArray(a)?{id:a[0],kind:a[1]?"topup":"spend",amount:a[2],cur:a[3],pearls:a[4],desc:a[5],cat:a[6],payer:a[7],method:a[8],split:String(a[9]||"").split(",").filter(Boolean),date:a[10],createdAt:a[11],updatedAt:a[12],deleted:!!a[13],by:a[14],parts:Array.isArray(a[15])?a[15]:[],history:Array.isArray(a[16])?a[16]:[]}:a);
   return d;
 }
 let codeCache="";
@@ -656,9 +769,118 @@ $("#doImport").onclick=async()=>{
 function sanitize(r){return {id:String(r.id).slice(0,40),kind:r.kind==="topup"?"topup":"spend",amount:+r.amount||0,cur:["THB","INR","USD","PEARL"].includes(r.cur)?r.cur:"THB",
   pearls:+r.pearls||0,desc:String(r.desc||"").slice(0,80),cat:String(r.cat||"Other").slice(0,30),payer:String(r.payer||""),method:String(r.method||""),
   split:(Array.isArray(r.split)?r.split:[]).map(String).slice(0,20),date:String(r.date||"").slice(0,10),createdAt:+r.createdAt||0,updatedAt:+r.updatedAt||0,deleted:!!r.deleted,by:String(r.by||""),
-  parts:cleanParts(r.parts)}}
+  parts:cleanParts(r.parts),history:cleanHistory(r.history)}}
+function cleanHistory(h){if(!Array.isArray(h))return [];const ok=["created","edited","deleted","restored"],fs=HFIELDS.map(x=>x[0]);
+  return h.slice(-40).filter(ev=>ev&&ok.includes(ev.act)).map(ev=>{const o={at:+ev.at||0,by:String(ev.by||"").slice(0,30),act:ev.act};if(ev.undo)o.undo=true;
+    if(Array.isArray(ev.ch))o.ch=ev.ch.slice(0,12).filter(c=>c&&fs.includes(c.f)).map(c=>{const v=x=>typeof x==="number"?x:Array.isArray(x)?(c.f==="parts"?cleanParts(x):x.map(String).slice(0,20)):String(x??"").slice(0,80);return {f:c.f,from:v(c.from),to:v(c.to)}});return o})}
 function cleanParts(ps){return Array.isArray(ps)?ps.slice(0,10).filter(p=>p&&Array.isArray(p.split)).map(p=>({label:String(p.label||"").slice(0,30),amount:Math.max(0,+p.amount||0),split:p.split.map(String).slice(0,20)})):[]}
 function pickRates(r){return {inrPerThb:+r.inrPerThb||DEF_RATES.inrPerThb,inrPerUsd:+r.inrPerUsd||DEF_RATES.inrPerUsd,thbPerPearl:+r.thbPerPearl||DEF_RATES.thbPerPearl,updatedAt:+r.updatedAt||0}}
+
+/* ---------- Excel backup (.xlsx, built on the phone, works offline) ---------- */
+const XL=(()=>{
+  const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+  const crc32=b=>{let c=0xFFFFFFFF;for(let i=0;i<b.length;i++)c=CRC[(c^b[i])&255]^(c>>>8);return (c^0xFFFFFFFF)>>>0};
+  const enc=new TextEncoder();
+  function zip(files){ // stored (uncompressed) zip
+    const parts=[],central=[];let off=0;const d=new Date();
+    const dt=((d.getHours()<<11)|(d.getMinutes()<<5)|(d.getSeconds()>>1))&0xFFFF,dd=(((d.getFullYear()-1980)<<9)|((d.getMonth()+1)<<5)|d.getDate())&0xFFFF;
+    for(const [name,str] of files){
+      const nb=enc.encode(name),data=enc.encode(str),crc=crc32(data);
+      const h=new DataView(new ArrayBuffer(30));
+      h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x0800,true);h.setUint16(8,0,true);h.setUint16(10,dt,true);h.setUint16(12,dd,true);
+      h.setUint32(14,crc,true);h.setUint32(18,data.length,true);h.setUint32(22,data.length,true);h.setUint16(26,nb.length,true);h.setUint16(28,0,true);
+      parts.push(new Uint8Array(h.buffer),nb,data);
+      const c=new DataView(new ArrayBuffer(46));
+      c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(8,0x0800,true);c.setUint16(10,0,true);c.setUint16(12,dt,true);c.setUint16(14,dd,true);
+      c.setUint32(16,crc,true);c.setUint32(20,data.length,true);c.setUint32(24,data.length,true);c.setUint16(28,nb.length,true);c.setUint32(42,off,true);
+      central.push(new Uint8Array(c.buffer),nb);off+=30+nb.length+data.length;
+    }
+    const csize=central.reduce((s,x)=>s+x.length,0),e=new DataView(new ArrayBuffer(22));
+    e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,csize,true);e.setUint32(16,off,true);
+    return new Blob([...parts,...central,new Uint8Array(e.buffer)],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+  }
+  const x=s=>String(s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+  const col=i=>{let s="";i++;while(i>0){const m=(i-1)%26;s=String.fromCharCode(65+m)+s;i=Math.floor((i-1)/26)}return s};
+  // cell: string | number | null | {v, s}  (s: 1 header, 2 money, 3 bold money, 4 bold text, 5 title)
+  function sheet(rows,widths,freeze){
+    const out=[];
+    rows.forEach((r,ri)=>{const cs=[];(r||[]).forEach((c,ci)=>{
+      if(c==null||c==="")return;const o=typeof c==="object"?c:{v:c};const ref=col(ci)+(ri+1);
+      const st=o.s?' s="'+o.s+'"':(typeof o.v==="number"?' s="2"':"");
+      if(typeof o.v==="number"&&isFinite(o.v))cs.push('<c r="'+ref+'"'+st+'><v>'+(Math.round(o.v*100)/100)+'</v></c>');
+      else cs.push('<c r="'+ref+'"'+st+' t="inlineStr"><is><t xml:space="preserve">'+x(o.v)+'</t></is></c>');
+    });out.push('<row r="'+(ri+1)+'">'+cs.join("")+'</row>')});
+    const cols=widths&&widths.length?'<cols>'+widths.map((w,i)=>'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+w+'" customWidth="1"/>').join("")+'</cols>':"";
+    const view=freeze?'<sheetViews><sheetView workbookViewId="0"><pane ySplit="'+freeze+'" topLeftCell="A'+(freeze+1)+'" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>':'<sheetViews><sheetView workbookViewId="0"/></sheetViews>';
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'+view+cols+'<sheetData>'+out.join("")+'</sheetData></worksheet>';
+  }
+  function book(sheets){ // [{name, rows, widths, freeze}]
+    const files=[];
+    files.push(["[Content_Types].xml",'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'+sheets.map((_,i)=>'<Override PartName="/xl/worksheets/sheet'+(i+1)+'.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join("")+'</Types>']);
+    files.push(["_rels/.rels",'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>']);
+    files.push(["xl/workbook.xml",'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'+sheets.map((s,i)=>'<sheet name="'+x(s.name)+'" sheetId="'+(i+1)+'" r:id="rId'+(i+1)+'"/>').join("")+'</sheets></workbook>']);
+    files.push(["xl/_rels/workbook.xml.rels",'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+sheets.map((_,i)=>'<Relationship Id="rId'+(i+1)+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet'+(i+1)+'.xml"/>').join("")+'<Relationship Id="rId'+(sheets.length+1)+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>']);
+    files.push(["xl/styles.xml",'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.00"/></numFmts><fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="14"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8E2F8"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="7"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>']);
+    sheets.forEach((s,i)=>files.push(["xl/worksheets/sheet"+(i+1)+".xml",sheet(s.rows,s.widths,s.freeze)]));
+    return zip(files);
+  }
+  return {book};
+})();
+
+function buildWorkbook(){
+  const {bal,total,L}=compute(),nets=roundedNets(bal),T=inr=>inr/rates.inrPerThb,H=v=>({v,s:1}),B=v=>({v,s:4}),BM=v=>({v,s:3}),N=v=>({v,s:6});
+  const sorted=[...L].sort((a,b)=>(a.date+String(a.createdAt).padStart(15,"0")).localeCompare(b.date+String(b.createdAt).padStart(15,"0")));
+  const nowTxt=new Date().toLocaleString("en-GB",{day:"numeric",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"});
+  const typeOf=e=>e.kind==="topup"?"Pearl top-up":"Spend";
+  const whoTxt=e=>Object.keys(sharesOf(e)).join(", ");
+  // 1. Summary
+  const sum=[[{v:"Thailand Trip Ledger: summary",s:5}],["Downloaded",nowTxt],["Rates used","₹"+rates.inrPerThb+" per ฿1 · ₹"+rates.inrPerUsd+" per $1 · 1 Pearl = ₹"+(Math.round(pearlINR()*100)/100)],[],
+    [B("Group spend (₹)"),BM(total)],[B("Group spend (฿)"),BM(T(total))],[B("Expenses"),N(L.length)],[],
+    [H("Person"),H("Spent ₹ (their share)"),H("Spent ฿"),H("Paid ₹ (money put down)"),H("Paid ฿"),H("Gets back (+) / Owes (−) ₹"),H("Gets back / Owes ฿"),H("Pearls loaded"),H("Pearls spent"),H("Pearls left")]];
+  MEMBERS.forEach(m=>{const b=bal[m],n=nets[m];sum.push([m,b.spend,T(b.spend),b.paid,T(b.paid),n,T(n),TL.includes(m)?N(Math.round(b.loaded*10)/10):"",TL.includes(m)?N(Math.round(b.pspent*10)/10):"",TL.includes(m)?N(Math.round((b.loaded-b.pspent)*10)/10):""])});
+  sum.push([],[{v:"Who pays whom",s:5}],[H("From"),H("To"),H("Amount ₹"),H("Amount ฿")]);
+  const st=settleUp(bal);if(!st.length)sum.push(["Everyone is square"]);st.forEach(([f,t,v])=>sum.push([f,t,v,T(v)]));
+  sum.push([],["Spent = your share of everything (Pearl top-ups not included). Paid = what you paid for anyone. Gets back / Owes = Paid minus your share, including Pearl top-ups."]);
+  // 2. All expenses (one row per expense, a share column per person)
+  const all=[[H("Date"),H("What for"),H("Category"),H("Type"),H("Amount"),H("Currency"),H("Amount ₹"),H("Amount ฿"),H("Paid by"),H("Paid with"),H("Split between"),H("Pearls loaded"),...MEMBERS.map(m=>H(m+" share ₹")),H("Logged by")]];
+  sorted.forEach(e=>{const sh=sharesOf(e),v=toINR(e.amount,e.cur);
+    all.push([e.date,e.desc,e.cat,typeOf(e),+e.amount,e.cur==="PEARL"?"Pearls":e.cur,v,T(v),e.payer,e.method,whoTxt(e),e.kind==="topup"?N(+e.pearls):"",...MEMBERS.map(m=>sh[m]?toINR(sh[m],e.cur):""),e.by||""])});
+  const tot=[B("TOTAL"),"","","","","",BM(sorted.reduce((s,e)=>s+toINR(e.amount,e.cur),0)),BM(T(sorted.reduce((s,e)=>s+toINR(e.amount,e.cur),0))),"","","","",...MEMBERS.map(m=>BM(sorted.reduce((s,e)=>s+toINR(sharesOf(e)[m]||0,e.cur),0))),""];
+  all.push([],tot);
+  // 3. One sheet per person
+  const people=MEMBERS.map(m=>{
+    const rows=[[{v:m+": expenses",s:5}],[],[H("Date"),H("What for"),H("Type"),H("Paid by"),H("Bill ₹"),H("Bill ฿"),H(m+" paid ₹"),H(m+"'s share ₹"),H(m+"'s share ฿"),H("Split between")]];
+    let paid=0,share=0;
+    sorted.filter(e=>e.payer===m||sharesOf(e)[m]).forEach(e=>{const v=toINR(e.amount,e.cur),p=e.payer===m?v:0,s=toINR(sharesOf(e)[m]||0,e.cur);paid+=p;share+=s;
+      rows.push([e.date,e.desc,typeOf(e),e.payer,v,T(v),p||"",s||"",s?T(s):"",whoTxt(e)])});
+    if(rows.length===3)rows.push(["No expenses yet"]);
+    rows.push([],[B("TOTAL"),"","","","","",BM(paid),BM(share),BM(T(share))],[B("Gets back (+) / Owes (−)"),"","","","","",BM(nets[m])],[],
+      ["Share includes Pearl top-ups, because that money is owed too. The Summary's “Spent” leaves top-ups out and counts the Pearls when they're spent."]);
+    return {name:m,rows,widths:[11,30,13,11,12,11,13,14,13,40],freeze:3};
+  });
+  const hist=[[H("When"),H("Who"),H("Action"),H("Expense"),H("Expense date"),H("Amount now"),H("Changes (old → new)"),H("Deleted now?")]];
+  const evs=[];Object.values(exp).forEach(e=>{if((+e.createdAt||0)<ignoreBefore)return;histOf(e).forEach(ev=>evs.push([e,ev]))});
+  evs.sort((a,b)=>(b[1].at||0)-(a[1].at||0)).forEach(([e,ev])=>hist.push([whenTxt(ev.at),ev.by||"Someone",ev.undo?"undo edit":ev.act,e.desc,e.date,fmtAmt(e.amount,e.cur),(ev.ch||[]).map(c=>(HLABEL[c.f]||c.f)+": "+hval(c.f,c.from)+" → "+hval(c.f,c.to)).join(" | "),e.deleted?"yes":""]));
+  return XL.book([
+    {name:"Summary",rows:sum,widths:[22,20,13,22,13,24,18,14,13,12]},
+    {name:"Edit history",rows:hist,widths:[17,11,11,28,11,13,60,11],freeze:1},
+    {name:"All expenses",rows:all,widths:[11,30,13,13,10,9,12,11,11,12,40,9,...MEMBERS.map(()=>13),11],freeze:1},
+    ...people]);
+}
+async function downloadExcel(){
+  const btns=document.querySelectorAll(".xlBtn");btns.forEach(b=>b.disabled=true);
+  try{
+    const blob=buildWorkbook(),name="Thailand-Trip-Expenses-"+today()+".xlsx";
+    const file=new File([blob],name,{type:blob.type});
+    if(navigator.canShare&&navigator.canShare({files:[file]})){
+      try{await navigator.share({files:[file],title:name});toast("Excel ready");return}catch(e){if(e&&e.name==="AbortError")return}
+    }
+    const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),60000);toast("Excel downloaded");
+  }catch(e){toast("Couldn't make the Excel file. Try again.")}
+  finally{btns.forEach(b=>b.disabled=false)}
+}
+document.querySelectorAll(".xlBtn").forEach(b=>b.onclick=downloadExcel);
 
 /* ---------- toast ---------- */
 let tt;function toast(m){const t=$("#toast");t.textContent=m;t.classList.add("show");clearTimeout(tt);tt=setTimeout(()=>t.classList.remove("show"),2200)}
